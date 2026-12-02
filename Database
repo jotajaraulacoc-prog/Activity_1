@@ -1,0 +1,152 @@
+
+CREATE TABLE payments (
+  payment_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  order_id BIGINT NOT NULL,
+  payment_method_id INT NOT NULL,
+  received_by INT,
+  amount DECIMAL(10,2) NOT NULL,
+  reference_number VARCHAR(100),
+  payment_status ENUM('Pending','Paid','Failed','Refunded') NOT NULL DEFAULT 'Pending',
+  paid_at DATETIME,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT chk_payment_amount CHECK (amount >= 0),
+  CONSTRAINT fk_payments_order FOREIGN KEY (order_id) REFERENCES orders(order_id) ON DELETE CASCADE,
+  CONSTRAINT fk_payments_method FOREIGN KEY (payment_method_id) REFERENCES payment_methods(payment_method_id),
+  CONSTRAINT fk_payments_user FOREIGN KEY (received_by) REFERENCES users(user_id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE order_status_history (
+  history_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  order_id BIGINT NOT NULL,
+  status_id INT NOT NULL,
+  changed_by INT,
+  remarks VARCHAR(255),
+  changed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_history_order FOREIGN KEY (order_id) REFERENCES orders(order_id) ON DELETE CASCADE,
+  CONSTRAINT fk_history_status FOREIGN KEY (status_id) REFERENCES order_statuses(status_id),
+  CONSTRAINT fk_history_user FOREIGN KEY (changed_by) REFERENCES users(user_id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE suppliers (
+  supplier_id INT AUTO_INCREMENT PRIMARY KEY,
+  supplier_name VARCHAR(150) NOT NULL,
+  contact_person VARCHAR(120),
+  phone VARCHAR(30),
+  email VARCHAR(150),
+  address VARCHAR(255),
+  is_active TINYINT(1) NOT NULL DEFAULT 1
+) ENGINE=InnoDB;
+
+CREATE TABLE ingredients (
+  ingredient_id INT AUTO_INCREMENT PRIMARY KEY,
+  ingredient_name VARCHAR(150) NOT NULL UNIQUE,
+  unit VARCHAR(30) NOT NULL,
+  quantity_in_stock DECIMAL(12,3) NOT NULL DEFAULT 0,
+  reorder_level DECIMAL(12,3) NOT NULL DEFAULT 0,
+  unit_cost DECIMAL(10,2) NOT NULL DEFAULT 0,
+  supplier_id INT,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT chk_ingredient_stock CHECK (quantity_in_stock >= 0 AND reorder_level >= 0 AND unit_cost >= 0),
+  CONSTRAINT fk_ingredients_supplier FOREIGN KEY (supplier_id) REFERENCES suppliers(supplier_id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE recipes (
+  recipe_id INT AUTO_INCREMENT PRIMARY KEY,
+  product_id INT NOT NULL,
+  ingredient_id INT NOT NULL,
+  quantity_required DECIMAL(12,3) NOT NULL,
+  UNIQUE KEY uq_recipe_product_ingredient (product_id, ingredient_id),
+  CONSTRAINT chk_recipe_quantity CHECK (quantity_required > 0),
+  CONSTRAINT fk_recipes_product FOREIGN KEY (product_id) REFERENCES products(product_id) ON DELETE CASCADE,
+  CONSTRAINT fk_recipes_ingredient FOREIGN KEY (ingredient_id) REFERENCES ingredients(ingredient_id)
+) ENGINE=InnoDB;
+
+CREATE TABLE purchase_orders (
+  purchase_order_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  supplier_id INT NOT NULL,
+  created_by INT,
+  purchase_date DATE NOT NULL,
+  expected_date DATE,
+  purchase_status ENUM('Draft','Ordered','Partially Received','Received','Cancelled') NOT NULL DEFAULT 'Draft',
+  total_cost DECIMAL(12,2) NOT NULL DEFAULT 0,
+  notes TEXT,
+  CONSTRAINT chk_purchase_total CHECK (total_cost >= 0),
+  CONSTRAINT fk_po_supplier FOREIGN KEY (supplier_id) REFERENCES suppliers(supplier_id),
+  CONSTRAINT fk_po_user FOREIGN KEY (created_by) REFERENCES users(user_id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE purchase_order_items (
+  purchase_order_item_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  purchase_order_id BIGINT NOT NULL,
+  ingredient_id INT NOT NULL,
+  quantity_ordered DECIMAL(12,3) NOT NULL,
+  quantity_received DECIMAL(12,3) NOT NULL DEFAULT 0,
+  unit_cost DECIMAL(10,2) NOT NULL,
+  line_total DECIMAL(12,2) NOT NULL,
+  CONSTRAINT chk_po_item_values CHECK (quantity_ordered > 0 AND quantity_received >= 0 AND unit_cost >= 0 AND line_total >= 0),
+  CONSTRAINT fk_poi_order FOREIGN KEY (purchase_order_id) REFERENCES purchase_orders(purchase_order_id) ON DELETE CASCADE,
+  CONSTRAINT fk_poi_ingredient FOREIGN KEY (ingredient_id) REFERENCES ingredients(ingredient_id)
+) ENGINE=InnoDB;
+
+CREATE TABLE stock_movements (
+  stock_movement_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  ingredient_id INT NOT NULL,
+  user_id INT,
+  movement_type ENUM('Stock In','Stock Out','Adjustment','Wastage') NOT NULL,
+  quantity DECIMAL(12,3) NOT NULL,
+  movement_datetime TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  reference_note VARCHAR(255),
+  CONSTRAINT chk_stock_movement_quantity CHECK (quantity > 0),
+  CONSTRAINT fk_stock_ingredient FOREIGN KEY (ingredient_id) REFERENCES ingredients(ingredient_id),
+  CONSTRAINT fk_stock_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+-- Helpful indexes for common searches and reports
+CREATE INDEX idx_orders_datetime ON orders(order_datetime);
+CREATE INDEX idx_orders_status ON orders(status_id);
+CREATE INDEX idx_order_items_order ON order_items(order_id);
+CREATE INDEX idx_payments_order ON payments(order_id);
+CREATE INDEX idx_reservations_datetime ON reservations(reservation_datetime);
+CREATE INDEX idx_stock_movements_date ON stock_movements(movement_datetime);
+
+-- Initial lookup data
+INSERT INTO roles (role_name, description) VALUES
+ ('Admin','Full system access'),
+ ('Cashier','Processes customer orders and payments'),
+ ('Barista','Views and prepares cafe orders');
+
+INSERT INTO order_types (type_name) VALUES ('Dine In'),('Takeout'),('Delivery');
+INSERT INTO order_statuses (status_name) VALUES
+ ('Pending'),('Confirmed'),('Preparing'),('Ready'),('Completed'),('Cancelled');
+INSERT INTO payment_methods (method_name) VALUES
+ ('Cash'),('GCash'),('Debit/Credit Card'),('Bank Transfer');
+
+INSERT INTO categories (category_name, description) VALUES
+ ('Coffee','Hot and iced coffee drinks'),
+ ('Non-Coffee','Non-coffee beverages'),
+ ('Tea','Tea-based drinks'),
+ ('Pastries','Breads and baked goods'),
+ ('Meals','Rice meals and snacks');
+
+INSERT INTO cafe_tables (table_number, capacity) VALUES
+ ('T1',2),('T2',2),('T3',4),('T4',4),('T5',6);
+
+-- Example menu products; replace or expand these with the cafe's actual menu.
+INSERT INTO products (category_id, product_name, description, base_price) VALUES
+ (1,'Americano','Espresso with water',90.00),
+ (1,'Cafe Latte','Espresso with steamed milk',120.00),
+ (1,'Cappuccino','Espresso with milk foam',120.00),
+ (2,'Chocolate','Chocolate-based drink',110.00),
+ (3,'Iced Matcha','Matcha green tea drink',130.00),
+ (4,'Butter Croissant','Flaky butter pastry',85.00),
+ (5,'Chicken Sandwich','Chicken sandwich',150.00);
+
+INSERT INTO product_sizes (product_id, size_name, price_adjustment) VALUES
+ (1,'Regular',0.00),(1,'Large',30.00),
+ (2,'Regular',0.00),(2,'Large',30.00),
+ (3,'Regular',0.00),(3,'Large',30.00),
+ (4,'Regular',0.00),(4,'Large',25.00),
+ (5,'Regular',0.00),(5,'Large',25.00);
+
+-- NOTE: Create the first administrator through your application using a secure password hash.
+-- Do not store a plain-text password in this database.
